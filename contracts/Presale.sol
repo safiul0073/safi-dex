@@ -1,14 +1,26 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
 import "@openzeppelin/contracts/token/ERC20/extensions/ERC20Burnable.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
-import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+
 
 contract SAFIPresale is Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
+    constructor(
+        address safiToken_,
+        address usdtToken_,
+        address fundReceiver_
+    ) Ownable(msg.sender) {
+        require(safiToken_ != address(0) && usdtToken_ != address(0) && fundReceiver_ != address(0), "Zero address");
+        safi = IERC20(safiToken_);
+        usdt = IERC20(usdtToken_);
+        fundReceiver = fundReceiver_;
+        minTokenToBuy = 1e18; // default minimum
+    }
     struct PresaleStage {
         uint256 price;           // price per SAFI (18 decimals)
         uint256 nextStagePrice;  // next stage price (UI)
@@ -22,14 +34,22 @@ contract SAFIPresale is Ownable, ReentrancyGuard {
     IERC20 public immutable usdt;
     IERC20 public immutable safi;
     address public fundReceiver;
-    uint256 public MinTokenTobuy;
+    uint256 public minTokenToBuy;
     uint256 public currentStageId;
     uint256 public totalStages;
 
     mapping(uint256 => PresaleStage) public presales;
 
     /// Events
-    event TokensBought(uint256 presaleId, address indexed user, uint256 timestamp, bool processed, address purchaseToken, uint256 tokensBought, uint256 amountPaid);
+    event TokensBought(
+        uint256 presaleId,
+        address indexed user,
+        uint256 timestamp,
+        bool processed,
+        address purchaseToken,
+        uint256 tokensBought,
+        uint256 amountPaid
+    );
     event StageCreated(uint256 indexed stageId, uint256 price, uint256 nextStagePrice, uint256 totalUSDValue, uint256 hardcapUSDT);
     event StageUpdated(uint256 indexed stageId, uint256 price, uint256 nextStagePrice, uint256 totalUSDValue, uint256 hardcapUSDT);
     event StagePaused(uint256 indexed stageId, bool paused);
@@ -37,20 +57,12 @@ contract SAFIPresale is Ownable, ReentrancyGuard {
     event FundReceiverChanged(address indexed newReceiver);
     event MinTokenToBuyChanged(uint256 newMin);
 
-    constructor(address safiToken_, address usdtToken_, address fundReceiver_) {
-        require(safiToken_ != address(0) && usdtToken_ != address(0) && fundReceiver_ != address(0), "Zero address");
-        safi = IERC20(safiToken_);
-        usdt = IERC20(usdtToken_);
-        fundReceiver = fundReceiver_;
-        MinTokenTobuy = 1e18; // default minimum
-    }
-
     // --------- Views ---------
-    function SaleToken() external view returns (address) {
+    function saleToken() external view returns (address) {
         return address(safi);
     }
 
-    function USDTInterface() external view returns (address) {
+    function usdtInterface() external view returns (address) {
         return address(usdt);
     }
 
@@ -103,7 +115,7 @@ contract SAFIPresale is Ownable, ReentrancyGuard {
         emit StagePaused(stageId, true);
     }
 
-    function unPausePresale(uint256 stageId) external onlyOwner {
+    function unpausePresale(uint256 stageId) external onlyOwner {
         PresaleStage storage st = presales[stageId];
         require(st.exists, "Stage not found");
         st.paused = false;
@@ -117,9 +129,9 @@ contract SAFIPresale is Ownable, ReentrancyGuard {
         emit FundReceiverChanged(newWallet);
     }
 
-    function ChangeMinTokenToBuy(uint256 newMin) external onlyOwner {
+    function changeMinTokenToBuy(uint256 newMin) external onlyOwner {
         require(newMin > 0, "Min=0");
-        MinTokenTobuy = newMin;
+        minTokenToBuy = newMin;
         emit MinTokenToBuyChanged(newMin);
     }
 
@@ -131,7 +143,7 @@ contract SAFIPresale is Ownable, ReentrancyGuard {
         require(st.raisedUSDT + usdtAmount <= st.hardcapUSDT, "Hardcap reached");
 
         uint256 tokensToBuy = usdToTokens(currentStageId, usdtAmount);
-        require(tokensToBuy >= MinTokenTobuy, "Below min");
+        require(tokensToBuy >= minTokenToBuy, "Below min");
 
         usdt.safeTransferFrom(msg.sender, fundReceiver, usdtAmount);
         safi.safeTransfer(msg.sender, tokensToBuy);
